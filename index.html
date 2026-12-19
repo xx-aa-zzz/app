@@ -130,6 +130,17 @@ stock:[["فاموس","طقم رياضي","أسود","M",10],["فاموس","طق�
 regions:{"بغداد":["الكرادة","المنصور","الأعظمية","الدورة","الشعب","الكاظمية","زيونة"],"البصرة":["العشار","الجزائر","الزبير"],"نينوى":["الموصل","تلعفر"],"أربيل":["عنكاوا","وسط أربيل"]}});
 let S;try{S=JSON.parse(localStorage.getItem("orderapp")||"null")}catch(e){S=null}S=S||seed();
 const save=()=>{try{localStorage.setItem("orderapp",JSON.stringify(S))}catch(e){}};
+const API="https://script.google.com/macros/s/AKfycbzdLWbd-pxK4EvzVz_Wc860Y0xRuWHx3IMlgGO4G0qw_d8ZIAsDtbh5AtNU5cxlPyeJ/exec",KEY="CHANGE_ME_12345";
+let Q=[];try{Q=JSON.parse(localStorage.getItem("orderq")||"[]")}catch(e){}
+const saveQ=()=>{try{localStorage.setItem("orderq",JSON.stringify(Q))}catch(e){}};let busy=false,lastWarn=0;
+async function api(action,data){const r=await fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({key:KEY,action,...data})}),j=await r.json();if(!j.ok)throw new Error(j.error||"api");return j}
+const warn=()=>{if(Date.now()-lastWarn>20000){lastWarn=Date.now();toast("لا اتصال بالشيت، ستُرسل التغييرات لاحقاً")}};
+function push(sheet,rows){if(!rows.length)return;Q.push({action:"upsert",sheet,rows:JSON.parse(JSON.stringify(rows))});saveQ();flush()}
+function drop(sheet,id){Q.push({action:"remove",sheet,id});saveQ();flush()}
+async function flush(){if(busy)return;busy=true;try{while(Q.length){await api(Q[0].action,Q[0]);Q.shift();saveQ()}}catch(e){warn()}busy=false}
+async function syncNow(){await flush();if(Q.length)return;try{const j=await api("pull");
+ if(!j.orders.length&&!j.prices.length&&!j.stock.length){push("orders",S.orders);push("prices",S.prices);push("stock",S.stock);return}
+ S.orders=j.orders;S.prices=j.prices;S.stock=j.stock;save();render();toast("تمت المزامنة ✅")}catch(e){warn()}}
 let tab="orders",filter="active",q="",stockStore="فاموس",draft=null;
 const price=m=>S.prices.find(p=>p.model===m);
 function discount(pcs){if(!pcs.length)return 0;const p=price(pcs[0].model);if(!p||!p.hasDisc)return 0;const n=pcs.length,n1=num(p.n1)||1,v1=num(p.v1);
@@ -200,8 +211,8 @@ function formView(){const d=draft||(draft=blank()),regs=S.regions[d.prov]||[],mo
  <button class="btn p" style="width:100%;padding:12px" data-act="saveo">حفظ الطلب</button>`}
 function saveOrder(){const d=draft;if(!d.name.trim())return toast("اكتب اسم الزبون");if(!/^07\d{9}$/.test(d.phone))return toast("رقم الهاتف غير صحيح");
  if(!d.pieces.length)return toast("أضف قطعة واحدة على الأقل");if(!d.region.trim())return toast("حدد المنطقة");
- const{model,color,size,manual,...o}=d;o.date=new Date().toISOString();S.orders.push(o);if(d.pieces.length){/* reserve stock */d.pieces.forEach(p=>{const r=S.stock.find(s=>s.store===d.store&&s.model===p.model&&s.color===p.color&&s.size===p.size);if(r){r.avail=Math.max(0,num(r.avail)-1)}})}
- save();draft=null;tab="orders";filter="active";render();toast("تم حفظ الطلب ✅")}
+ const{model,color,size,manual,...o}=d;o.date=new Date().toISOString();S.orders.push(o);if(d.pieces.length){/* reserve stock */d.pieces.forEach(p=>{const r=S.stock.find(s=>s.store===d.store&&s.model===p.model&&s.color===p.color&&s.size===p.size);if(r){r.avail=Math.max(0,num(r.avail)-1);(window._chg=window._chg||[]).push(r)}})}
+ save();push("orders",[o]);if(window._chg){push("stock",[...new Set(window._chg)]);window._chg=null}draft=null;tab="orders";filter="active";render();toast("تم حفظ الطلب ✅")}
 
 /* ---------- Stock & prices ---------- */
 function stockView(){const m=tab==="mstock",rows=S.stock.filter(s=>s.store===stockStore).sort((a,b)=>(a.model+a.color+a.size).localeCompare(b.model+b.color+b.size,"ar")),by={};rows.forEach(r=>(by[r.model]=by[r.model]||[]).push(r));
@@ -233,26 +244,26 @@ document.addEventListener("input",e=>{const t=e.target;
 document.addEventListener("change",e=>{const t=e.target;
  if(t.dataset.k==="prov"&&draft){draft.prov=t.value;draft.region="";render()}
  if(t.dataset.act==="pm"){draft.model=t.value;draft.color="";draft.size="";render()}
- if(t.name==="img"&&t.files[0]){const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),k=Math.min(1,320/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);window._img=c.toDataURL("image/jpeg",.7);toast("تم اختيار الصورة")};im.src=URL.createObjectURL(t.files[0])}});
+ if(t.name==="img"&&t.files[0]){const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),k=Math.min(1,200/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);window._img=c.toDataURL("image/jpeg",.7);toast("تم اختيار الصورة")};im.src=URL.createObjectURL(t.files[0])}});
 document.addEventListener("submit",e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));
- if(f.id==="sf"){let r=S.stock.find(x=>x.id===f.dataset.id);if(!r){r={id:f.dataset.id};S.stock.push(r)}Object.assign(r,d,{qty:num(d.qty),avail:num(d.avail),rsv:num(d.rsv),sold:num(d.sold)});stockStore=r.store}
- if(f.id==="pf"){let p=S.prices.find(x=>x.id===f.dataset.id);if(!p){p={id:f.dataset.id};S.prices.push(p)}Object.assign(p,{grp:d.grp||"",img:window._img||p.img||"",model:d.model,price:num(d.price),hasDisc:!!d.hasDisc,offers:d.offers,n1:num(d.n1),v1:num(d.v1),n2:num(d.n2),v2:num(d.v2)});window._img=null}
+ if(f.id==="sf"){let r=S.stock.find(x=>x.id===f.dataset.id);if(!r){r={id:f.dataset.id};S.stock.push(r)}Object.assign(r,d,{qty:num(d.qty),avail:num(d.avail),rsv:num(d.rsv),sold:num(d.sold)});stockStore=r.store;push("stock",[r])}
+ if(f.id==="pf"){let p=S.prices.find(x=>x.id===f.dataset.id);if(!p){p={id:f.dataset.id};S.prices.push(p)}Object.assign(p,{grp:d.grp||"",img:window._img||p.img||"",model:d.model,price:num(d.price),hasDisc:!!d.hasDisc,offers:d.offers,n1:num(d.n1),v1:num(d.v1),n2:num(d.n2),v2:num(d.v2)});window._img=null;push("prices",[p])}
  save();closeSheet();render()});
 document.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el||el.tagName==="SELECT")return;const a=el.dataset.act,v=el.dataset.v,id=el.dataset.id,o=S.orders.find(x=>x.id===id);
- const A={tab:()=>{closeSheet();tab=v;render()},exp:()=>{const H=["التاريخ","المتجر","الاسم","الهاتف","المحافظة","المنطقة","عدد القطع","المبلغ","الحالة"],c=x=>'"'+String(x??"").replace(/"/g,'""')+'"';copy([H,...S.orders.map(o=>[dateStr(o.date),o.store,o.name,o.phone,o.prov,o.region,o.pieces.length,o.price,o.status])].map(r=>r.map(c).join(",")).join("\n"),"تم نسخ ملف الطلبات (CSV)")},filter:()=>{filter=v;render()},open:()=>openOrder(id),close:closeSheet,
- status:()=>{o.status=v;save();openOrder(id);render()},copyinv:()=>copy(invoice(o,S.orders.indexOf(o)),"تم نسخ الفاتورة ✅"),copynum:()=>copy("964"+o.phone.slice(-10),"تم نسخ الرقم ✅"),
- del:()=>{if(confirm("حذف هذا الطلب نهائيًا؟")){S.orders=S.orders.filter(x=>x.id!==id);save();closeSheet();render()}},
+ const A={tab:()=>{closeSheet();tab=v;render()},sync:()=>{closeSheet();syncNow()},exp:()=>{const H=["التاريخ","المتجر","الاسم","الهاتف","المحافظة","المنطقة","عدد القطع","المبلغ","الحالة"],c=x=>'"'+String(x??"").replace(/"/g,'""')+'"';copy([H,...S.orders.map(o=>[dateStr(o.date),o.store,o.name,o.phone,o.prov,o.region,o.pieces.length,o.price,o.status])].map(r=>r.map(c).join(",")).join("\n"),"تم نسخ ملف الطلبات (CSV)")},filter:()=>{filter=v;render()},open:()=>openOrder(id),close:closeSheet,
+ status:()=>{o.status=v;save();push("orders",[o]);openOrder(id);render()},copyinv:()=>copy(invoice(o,S.orders.indexOf(o)),"تم نسخ الفاتورة ✅"),copynum:()=>copy("964"+o.phone.slice(-10),"تم نسخ الرقم ✅"),
+ del:()=>{if(confirm("حذف هذا الطلب نهائيًا؟")){S.orders=S.orders.filter(x=>x.id!==id);drop("orders",id);save();closeSheet();render()}},
  dset:()=>{draft[el.dataset.k]=v;draft.model="";draft.color="";draft.size="";render()},
  pcolor:()=>{draft.color=draft.color===v?"":v;draft.size="";render()},psize:()=>{if(!el.classList.contains("dis")){draft.size=v;render()}},
  addp:()=>{if(!draft.model||!draft.size)return toast("اختر الموديل والقياس");draft.pieces.push({model:draft.model,color:draft.color||"",size:draft.size});draft.model=draft.color=draft.size="";draft.manual=false;render()},
  rmp:()=>{draft.pieces.splice(+el.dataset.i,1);draft.manual=false;render()},saveo:saveOrder,
- sstore:()=>{stockStore=v;render()},editstock:()=>editStock(id),delstock:()=>{S.stock=S.stock.filter(x=>x.id!==id);save();closeSheet();render()},
- editprice:()=>editPrice(id),delprice:()=>{S.prices=S.prices.filter(x=>x.id!==id);save();closeSheet();render()}};
+ sstore:()=>{stockStore=v;render()},editstock:()=>editStock(id),delstock:()=>{S.stock=S.stock.filter(x=>x.id!==id);drop("stock",id);save();closeSheet();render()},
+ editprice:()=>editPrice(id),delprice:()=>{S.prices=S.prices.filter(x=>x.id!==id);drop("prices",id);save();closeSheet();render()}};
  if(A[a])A[a]()});
 document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.dataset?.act==="open"){e.preventDefault();e.target.click()}});
-$("#menu").onclick=()=>sheet(`<b>القائمة</b><div style="display:grid;gap:8px;margin-top:12px"><button class="btn" data-act="tab" data-v="prices">إدارة الأسعار</button><button class="btn" data-act="tab" data-v="mstock">إدارة المخزن</button><button class="btn" data-act="exp">ملف الطلبات (نسخ CSV)</button></div>`);
+$("#menu").onclick=()=>sheet(`<b>القائمة</b><div style="display:grid;gap:8px;margin-top:12px"><button class="btn" data-act="tab" data-v="prices">إدارة الأسعار</button><button class="btn" data-act="tab" data-v="mstock">إدارة المخزن</button><button class="btn p" data-act="sync">مزامنة مع Google Sheets الآن</button><button class="btn" data-act="exp">ملف الطلبات (نسخ CSV)</button></div>`);
 $("#theme").onclick=()=>{const r=document.documentElement,dk=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme:dark)").matches;r.dataset.theme=dk?"light":"dark"};
-render();
+render();syncNow();addEventListener("online",syncNow);document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncNow()});
 </script>
 <script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script>
 </body>
